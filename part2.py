@@ -8,7 +8,7 @@ from pathlib import Path
 from pprint import pprint
 
 import google.auth
-import googleapiclient.discovery
+from googleapiclient import discovery
 
 
 ZONE = "us-west1-b"
@@ -40,14 +40,31 @@ def get_project_id():
 
 
 def wait_for_operation(compute, project, operation, zone=None):
-    if zone:
-        compute.zoneOperations().wait(
-            project=project, zone=zone, operation=operation["name"]
-        ).execute()
-        return
-    compute.globalOperations().wait(
-        project=project, operation=operation["name"]
-    ).execute()
+    """Poll an operation until it finishes, avoiding one long HTTP wait."""
+    max_attempts = 120
+    for attempt in range(max_attempts):
+        try:
+            if zone:
+                result = compute.zoneOperations().get(
+                    project=project, zone=zone, operation=operation["name"]
+                ).execute()
+            else:
+                result = compute.globalOperations().get(
+                    project=project, operation=operation["name"]
+                ).execute()
+
+            if result.get("status") == "DONE":
+                if result.get("error"):
+                    raise RuntimeError(f"Operation failed: {result['error']}")
+                return result
+
+            print(f"Waiting for operation... ({attempt + 1}/{max_attempts})")
+            time.sleep(5)
+        except TimeoutError:
+            print("Operation status request timed out; retrying...")
+            time.sleep(2)
+
+    raise TimeoutError(f"Timed out waiting for operation {operation['name']}")
 
 
 def ensure_instance_exists(compute, project, zone, instance_name):
@@ -96,8 +113,19 @@ def create_image_from_snapshot(compute, project, snapshot):
     result = compute.images().list(project=project).execute()
     for item in result.get("items", []):
         if item.get("name") == IMAGE_NAME:
-            print(f"Image {IMAGE_NAME} already exists.")
-            return item
+            print(f"Image {IMAGE_NAME} already exists; waiting until it is READY.")
+            for attempt in range(120):
+                image = compute.images().get(
+                    project=project, image=IMAGE_NAME
+                ).execute()
+                status = image.get("status")
+                if status == "READY":
+                    return image
+                if status == "FAILED":
+                    raise RuntimeError(f"Image {IMAGE_NAME} failed to build: {image}")
+                print(f"Image status: {status}; waiting... ({attempt + 1}/120)")
+                time.sleep(5)
+            raise TimeoutError(f"Timed out waiting for image {IMAGE_NAME} to become READY")
 
     body = {
         "name": IMAGE_NAME,
@@ -112,7 +140,7 @@ def create_image_from_snapshot(compute, project, snapshot):
 def create_instance_from_image(compute, project, zone, instance_name, image_link):
     body = {
         "name": instance_name,
-        "machineType": f"zones/{zone}/machineTypes/e2-medium",
+        "machineType": f"zones/{zone}/machineTypes/e2-micro",
         "disks": [
             {
                 "boot": True,
@@ -172,7 +200,4 @@ def main():
 
 
 if __name__ == "__main__":
-    print("Your running instances are:")
-    for instance in list_instances(service, project, 'us-west1-b'):
-        print(instance['name'])
     main()
