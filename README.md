@@ -1,3 +1,26 @@
+# Provisioning Google Compute Engine instances with Python
+
+Three VM clones took **11.19 to 11.53 seconds** each to create in the [recorded run](TIMING.md). The Python client snapshots the source boot disk, creates a reusable image and provisions each clone from that image.
+
+## Trace the workflow
+
+| Stage | Code | Responsibility |
+| --- | --- | --- |
+| Provision | [Create the source VM](part1.py) | Configure startup behavior, networking and zone fallback. |
+| Replicate | [Snapshot and clone](part2/part2.py) | Resolve the boot disk, wait for each cloud operation and record creation times. |
+| Delegate | [Create a VM from another VM](part3/part3.py) | Configure the first instance to launch a second instance through a startup script. |
+
+The three measurements are 11.33, 11.19 and 11.53 seconds. The timer covers the instance creation routine, including the wait for the operation to finish. Application readiness is a separate measurement.
+
+## Environment
+
+These scripts use Google Cloud credentials and create billable resources. The [first lab](part1/README.md), [image workflow](part2/README.md) and [service account exercise](part3/README.md) describe the setup for each stage.
+
+---
+
+<details>
+<summary>Original course instructions and setup</summary>
+
 # lab5-programmable-cloud
 
 An assignment demonstrating programmatic interfaces to cloud computing software.
@@ -107,3 +130,4 @@ After completing this assignment, you should be able to:
 * Understand how IAM permissions control what an application running in the cloud can do.
 * Use one cloud-hosted application to programmatically create additional cloud resources.
 
+</details>
